@@ -31,7 +31,6 @@ The system allows users to reserve parking spaces remotely and use a QR Code for
 - QR Code Technology
 
 ## System Functionality
-
 1. Users reserve a parking space through a web interface.
 2. A QR Code is generated for the reservation.
 3. The QR Code is scanned at the entrance.
