@@ -1,0 +1,156 @@
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <ESP32Servo.h>
+
+// WIFI
+const char* ssid = "YOUR_WIFI_NAME";
+const char* password = "YOUR_WIFI_PASSWORD";
+
+
+// SERVEUR
+String serverUrl = "http://YOUR_SERVER_IP:3000/check/";
+// PINS
+const int servoPin = 13;
+const int ir1 = 14;
+const int ir2 = 25;
+const int ir3 = 26;
+
+Servo gate;
+
+// Variables
+unsigned long lastCheck = 0;
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(ir1, INPUT);
+  pinMode(ir2, INPUT);
+  pinMode(ir3, INPUT);
+
+  gate.attach(servoPin);
+  gate.write(0);
+
+  WiFi.begin(ssid, password);
+  Serial.print("Connexion WiFi");
+
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+
+  Serial.println("\nConnecté !");
+}
+
+// -------- LOOP --------
+void loop() {
+
+  // Lire les places
+  lirePlaces();
+
+  // Simulation QR (remplacer plus tard)
+  if (millis() - lastCheck > 10000) {
+    lastCheck = millis();
+    verifierQR("9544"); // change ID
+  }
+
+  delay(500);
+  verifierCommande();
+delay(1000);
+}
+
+// -------- LIRE CAPTEURS --------
+void lirePlaces() {
+  bool p1 = digitalRead(ir1) == LOW;
+  bool p2 = digitalRead(ir2) == LOW;
+  bool p3 = digitalRead(ir3) == LOW;
+
+  Serial.println("------ PARKING ------");
+
+  Serial.print("Place 1: ");
+  Serial.println(p1 ? "OCCUPEE" : "LIBRE");
+
+  Serial.print("Place 2: ");
+  Serial.println(p2 ? "OCCUPEE" : "LIBRE");
+
+  Serial.print("Place 3: ");
+  Serial.println(p3 ? "OCCUPEE" : "LIBRE");
+
+  Serial.println("---------------------");
+  envoyerEtat(p1, p2, p3);
+}
+
+// -------- VERIFIER QR --------
+void verifierQR(String id) {
+
+  if (WiFi.status() == WL_CONNECTED) {
+
+    HTTPClient http;
+    String url = serverUrl + id;
+
+    Serial.println("Verification QR...");
+    Serial.println(url);
+
+    http.begin(url);
+    int code = http.GET();
+
+    if (code > 0) {
+      String payload = http.getString();
+      Serial.println(payload);
+
+      if (payload.indexOf("\"status\":\"valide\"") >= 0) {
+        ouvrirBarriere();
+      } else {
+        Serial.println("QR invalide");
+      }
+    }
+
+    http.end();
+  }
+}
+
+// -------- SERVO --------
+void ouvrirBarriere() {
+  Serial.println("Barriere ouverte");
+
+  gate.write(90);
+  delay(5000);
+
+  gate.write(0);
+  Serial.println("Barriere fermee");
+}
+void envoyerEtat(bool p1, bool p2, bool p3) {
+  if (WiFi.status() == WL_CONNECTED) {
+
+    HTTPClient http;
+    http.begin("http://YOUR_SERVER_IP:3000/update");
+    http.addHeader("Content-Type", "application/json");
+
+    String json = "{";
+    json += "\"place1\":\"" + String(p1 ? "occupe" : "libre") + "\",";
+    json += "\"place2\":\"" + String(p2 ? "occupe" : "libre") + "\",";
+    json += "\"place3\":\"" + String(p3 ? "occupe" : "libre") + "\"";
+    json += "}";
+
+    http.POST(json);
+    http.end();
+  }
+}
+void verifierCommande() {
+  if (WiFi.status() == WL_CONNECTED) {
+    HTTPClient http;
+
+    http.begin("http://YOUR_SERVER_IP:3000/commande");
+    int code = http.GET();
+
+    if (code > 0) {
+      String payload = http.getString();
+      Serial.println(payload);
+
+      if (payload.indexOf("\"action\":\"ouvrir\"") >= 0) {
+        ouvrirBarriere();
+      }
+    }
+
+    http.end();
+  }
+}
